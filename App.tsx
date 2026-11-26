@@ -5,7 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { WebView } from "react-native-webview";
 import * as Notifications from "expo-notifications";
 
-import { setToken, startTracking, stopTracking } from "./src/tracking";
+import { setToken, startTracking, stopTracking, getDeviceToken, setDeviceToken } from "./src/tracking";
 
 const CRM = "https://crm.momentumlandscapingut.com";
 
@@ -73,8 +73,13 @@ const BRIDGE = `
     } catch (e) {}
     return null;
   }
+  // Tell the shell only when the session actually changes (sign-in,
+  // sign-out, refresh) — not a message every five seconds forever.
+  var last;
   function post() {
     var t = findSession();
+    if (t === last) return;
+    last = t;
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(
       JSON.stringify({ type: 'session', token: t })
     );
@@ -88,6 +93,7 @@ const BRIDGE = `
 export default function App() {
   const [loading, setLoading] = useState(true);
   const tracking = useRef(false);
+  const starting = useRef(false);   // one start at a time — no duplicate prompts or registrations
 
   const onMessage = useCallback(async (e: any) => {
     let msg: any;
@@ -96,27 +102,42 @@ export default function App() {
 
     setToken(msg.token ?? null);
 
-    if (msg.token && !tracking.current) {
-      tracking.current = await startTracking();
-      // Ask for push on the same beat, so a crew member sees both prompts once
-      // rather than being interrupted again later in the day.
+    if (msg.token) {
+      // Swap the hour-long web session for a long-lived device token, saved on
+      // the phone, so background location keeps working after iOS relaunches
+      // the app. Refreshed at most once a week.
+      const saved = getDeviceToken();
+      if (!saved || Date.now() - saved.at > 7 * 86400_000) {
+        const r = await fetch(`${CRM}/api/crm/device-token`, {
+          method: "POST", headers: { Authorization: `Bearer ${msg.token}` },
+        }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+        if (r?.token) setDeviceToken(r.token);
+      }
+    }
+
+    if (msg.token && !tracking.current && !starting.current) {
+      starting.current = true;
       try {
+        // iOS asks for location once, ever; after that these calls return
+        // the saved answer without showing anything.
+        tracking.current = await startTracking();
         const { status } = await Notifications.requestPermissionsAsync();
         if (status === "granted") {
           const t = await Notifications.getDevicePushTokenAsync();
+          const auth = getDeviceToken()?.token ?? msg.token;
           await fetch(`${CRM}/api/crm/push-token`, {
             method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${msg.token}` },
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth}` },
             body: JSON.stringify({ token: t.data, platform: "ios" }),
           }).catch(() => null);
         }
-      } catch {}
+      } catch {} finally { starting.current = false; }
     }
 
-    // Signed out on the web: stop reporting location immediately.
-    if (!msg.token && tracking.current) {
-      await stopTracking();
-      tracking.current = false;
+    // Signed out on the web: stop reporting location and forget this device.
+    if (!msg.token) {
+      setDeviceToken(null);
+      if (tracking.current) { await stopTracking(); tracking.current = false; }
     }
   }, []);
 
@@ -139,6 +160,9 @@ export default function App() {
           domStorageEnabled
           javaScriptEnabled
           allowsBackForwardNavigationGestures
+          // No automatic phone/date/address links: they change the page text
+          // before the CRM loads and force a full redraw (React #425/#422).
+          dataDetectorTypes="none"
           pullToRefreshEnabled
           originWhitelist={["https://*.momentumlandscapingut.com"]}
           contentInsetAdjustmentBehavior="never"
