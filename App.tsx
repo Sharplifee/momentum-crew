@@ -21,10 +21,30 @@ const CRM = "https://crm.momentumlandscapingut.com";
  * location task, and otherwise stays out of the way.
  */
 
+// Report "painted" only once the page's own dark background is really on
+// screen: stylesheet applied (html is not white) and two frames drawn. Firing
+// at DOMContentLoaded let the launch screen fade onto a page whose CSS had not
+// arrived yet, which showed as one white frame.
 const PAINTED = `
 (function () {
-  function done() { window.ReactNativeWebView && window.ReactNativeWebView.postMessage('{"type":"painted"}'); }
-  if (document.readyState !== 'loading') done(); else document.addEventListener('DOMContentLoaded', done);
+  var sent = false;
+  function send() { if (sent) return; sent = true; window.ReactNativeWebView && window.ReactNativeWebView.postMessage('{"type":"painted"}'); }
+  function dark() {
+    try {
+      var c = getComputedStyle(document.documentElement).backgroundColor || '';
+      var m = c.match(/\\d+/g);
+      return m && m.length >= 3 && (+m[0] + +m[1] + +m[2]) < 120;
+    } catch (e) { return false; }
+  }
+  function check() {
+    if (sent) return;
+    if (document.body && dark()) {
+      requestAnimationFrame(function () { requestAnimationFrame(send); });
+    } else {
+      setTimeout(check, 50);
+    }
+  }
+  if (document.readyState !== 'loading') check(); else document.addEventListener('DOMContentLoaded', check);
 })();
 true;
 `;
@@ -105,7 +125,7 @@ export default function App() {
   // CRM has painted, then fades out.
   const fade = useRef(new Animated.Value(1)).current;
   const reveal = useCallback(() => {
-    Animated.timing(fade, { toValue: 0, duration: 220, useNativeDriver: true }).start(() => setLoading(false));
+    Animated.timing(fade, { toValue: 0, duration: 260, useNativeDriver: true }).start(() => setLoading(false));
   }, [fade]);
   React.useEffect(() => { const t = setTimeout(reveal, 10000); return () => clearTimeout(t); }, [reveal]);
   const tracking = useRef(false);
@@ -172,7 +192,8 @@ export default function App() {
           // (DOMContentLoaded) instead of waiting for every image and font.
           injectedJavaScriptBeforeContentLoaded={PAINTED}
           onMessage={onMessage}
-          onLoadEnd={reveal}
+          // No onLoadEnd reveal: it can fire before the page has painted.
+          // The painted message (or the 10 s safety timer) lifts the launch screen.
           // The CRM keeps the session in localStorage; without these the shell
           // would forget it every launch and ask the crew to sign in daily.
           sharedCookiesEnabled
@@ -188,6 +209,9 @@ export default function App() {
           contentInsetAdjustmentBehavior="never"
           automaticallyAdjustContentInsets={false}
           style={styles.web}
+          // Transparent WebView → react-native-webview sets WKWebView.opaque = NO,
+          // so before the first paint you see the #0a0a0a container, never white.
+          containerStyle={styles.webContainer}
           onContentProcessDidTerminate={() => { fade.setValue(1); setLoading(true); }}
         />
         {loading && (
@@ -202,7 +226,8 @@ export default function App() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#0a0a0a" },
-  web: { flex: 1, backgroundColor: "#0a0a0a" },
+  web: { flex: 1, backgroundColor: "transparent" },
+  webContainer: { flex: 1, backgroundColor: "#0a0a0a" },
   loading: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
