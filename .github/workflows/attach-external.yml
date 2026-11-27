@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: pip install pyjwt cryptography
       - name: Release to "Momentum Crew — Field"
         env:

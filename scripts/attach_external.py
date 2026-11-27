@@ -11,6 +11,13 @@ import jwt  # PyJWT
 APP_ID = os.environ.get("ASC_APP_ID", "6796900378")
 GROUP = os.environ.get("EXTERNAL_GROUP", "Momentum Crew — Field")
 WANT = (os.environ.get("BUILD_NUMBER") or "").strip()
+if not WANT:
+    # Release exactly the build this commit produced — Apple can take minutes
+    # to list a fresh upload, and "newest listed" would pick the previous one.
+    try:
+        WANT = str(json.load(open("app.json"))["expo"]["ios"]["buildNumber"])
+    except Exception:
+        WANT = ""
 
 def token():
     key = base64.b64decode(os.environ["KEY_P8"]).decode()
@@ -34,7 +41,7 @@ group = next((g for g in groups.get("data", []) if g["attributes"]["name"] == GR
 if not group:
     sys.exit(f"group {GROUP!r} not found (HTTP {st}): {[g['attributes']['name'] for g in groups.get('data', [])]}")
 
-for _ in range(80):  # Apple processing usually takes 5-20 minutes
+for _ in range(100):  # Apple processing usually takes 5-20 minutes
     st, builds = call("GET", f"/v1/builds?filter[app]={APP_ID}&sort=-uploadedDate&limit=10")
     cands = [b for b in builds.get("data", []) if not WANT or b["attributes"]["version"] == WANT]
     b = cands[0] if cands else None
@@ -63,5 +70,5 @@ if st not in (204, 409):
 st, r = call("POST", "/v1/betaAppReviewSubmissions",
              {"data": {"type": "betaAppReviewSubmissions", "relationships": {"build": {"data": {"type": "builds", "id": bid}}}}})
 print(f"beta review submission for build {num}: HTTP {st}" + ("" if st < 300 else " " + json.dumps(r)[:400]))
-if st >= 300 and st != 409 and "ALREADY" not in json.dumps(r).upper():
+if st >= 300 and st != 409 and not any(k in json.dumps(r).upper() for k in ("ALREADY", "INVALID_QC_STATE")):
     sys.exit(1)
