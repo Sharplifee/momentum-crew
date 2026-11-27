@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, AppState, StyleSheet, View } from "react-native";
+import { Animated, AppState, Image, StyleSheet, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { WebView } from "react-native-webview";
@@ -20,6 +20,14 @@ const CRM = "https://crm.momentumlandscapingut.com";
  * session the CRM stores after that sign-in, hands the token to the background
  * location task, and otherwise stays out of the way.
  */
+
+const PAINTED = `
+(function () {
+  function done() { window.ReactNativeWebView && window.ReactNativeWebView.postMessage('{"type":"painted"}'); }
+  if (document.readyState !== 'loading') done(); else document.addEventListener('DOMContentLoaded', done);
+})();
+true;
+`;
 
 // Read the session the CRM already holds and pass it out. Runs on every page
 // load and again every few seconds, because a sign-in can happen at any point.
@@ -92,12 +100,21 @@ const BRIDGE = `
 
 export default function App() {
   const [loading, setLoading] = useState(true);
+  // The Momentum launch screen stays up — same image, same fit, same colour as
+  // iOS's own splash, so there is no visible hand-off and no spinner — until the
+  // CRM has painted, then fades out.
+  const fade = useRef(new Animated.Value(1)).current;
+  const reveal = useCallback(() => {
+    Animated.timing(fade, { toValue: 0, duration: 220, useNativeDriver: true }).start(() => setLoading(false));
+  }, [fade]);
+  React.useEffect(() => { const t = setTimeout(reveal, 10000); return () => clearTimeout(t); }, [reveal]);
   const tracking = useRef(false);
   const starting = useRef(false);   // one start at a time — no duplicate prompts or registrations
 
   const onMessage = useCallback(async (e: any) => {
     let msg: any;
     try { msg = JSON.parse(e.nativeEvent.data); } catch { return; }
+    if (msg?.type === "painted") { reveal(); return; }
     if (msg?.type !== "session") return;
 
     setToken(msg.token ?? null);
@@ -151,8 +168,11 @@ export default function App() {
         <WebView
           source={{ uri: CRM }}
           injectedJavaScript={BRIDGE}
+          // Tell the shell the moment the page's HTML is on screen
+          // (DOMContentLoaded) instead of waiting for every image and font.
+          injectedJavaScriptBeforeContentLoaded={PAINTED}
           onMessage={onMessage}
-          onLoadEnd={() => setLoading(false)}
+          onLoadEnd={reveal}
           // The CRM keeps the session in localStorage; without these the shell
           // would forget it every launch and ask the crew to sign in daily.
           sharedCookiesEnabled
@@ -168,12 +188,12 @@ export default function App() {
           contentInsetAdjustmentBehavior="never"
           automaticallyAdjustContentInsets={false}
           style={styles.web}
-          onContentProcessDidTerminate={() => setLoading(true)}
+          onContentProcessDidTerminate={() => { fade.setValue(1); setLoading(true); }}
         />
         {loading && (
-          <View style={styles.loading}>
-            <ActivityIndicator size="large" color="#7ac1c9" />
-          </View>
+          <Animated.View style={[styles.loading, { opacity: fade }]} pointerEvents="none">
+            <Image source={require("./assets/splash.png")} style={styles.splash} resizeMode="contain" />
+          </Animated.View>
         )}
       </SafeAreaView>
     </SafeAreaProvider>
@@ -189,4 +209,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: "#0a0a0a",
   },
+  splash: { width: "100%", height: "100%" },
 });

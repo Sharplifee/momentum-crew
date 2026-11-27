@@ -1,0 +1,30 @@
+name: Release build to external testers
+
+# After every successful iOS build, put that build on the public TestFlight
+# link's group and submit it for beta review. Separate workflow, so it never
+# re-triggers a build.
+on:
+  workflow_run:
+    workflows: ["iOS build"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Build number (blank = newest)"
+        required: false
+
+jobs:
+  release:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install pyjwt cryptography
+      - name: Release to "Momentum Crew — Field"
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: python3 scripts/attach_external.py
