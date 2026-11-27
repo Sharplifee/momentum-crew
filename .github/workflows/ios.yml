@@ -16,7 +16,7 @@ on:
         type: boolean
         default: true
   push:
-    paths: ["ios/**", "app.json", "package.json", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "app.json", "package.json", "App.tsx", "src/**", "assets/**", ".github/workflows/ios.yml"]
 
 jobs:
   build:
