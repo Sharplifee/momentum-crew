@@ -20,7 +20,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15          # macos-26 had no free machines (Dec 22 2026); this image also ships Xcode 26
     timeout-minutes: 45
 
     steps:
