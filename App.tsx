@@ -1,10 +1,11 @@
 import React, { useCallback, useRef, useState } from "react";
-import { Animated, AppState, Image, StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { WebView } from "react-native-webview";
 import * as Notifications from "expo-notifications";
 
+import { Opening } from "./src/Opening";
 import { setToken, startTracking, stopTracking, getDeviceToken, setDeviceToken } from "./src/tracking";
 
 const CRM = "https://crm.momentumlandscapingut.com";
@@ -119,22 +120,19 @@ const BRIDGE = `
 `;
 
 export default function App() {
-  const [loading, setLoading] = useState(true);
-  // The Momentum launch screen stays up — same image, same fit, same colour as
-  // iOS's own splash, so there is no visible hand-off and no spinner — until the
-  // CRM has painted, then fades out.
-  const fade = useRef(new Animated.Value(1)).current;
-  const reveal = useCallback(() => {
-    Animated.timing(fade, { toValue: 0, duration: 260, useNativeDriver: true }).start(() => setLoading(false));
-  }, [fade]);
-  React.useEffect(() => { const t = setTimeout(reveal, 10000); return () => clearTimeout(t); }, [reveal]);
+  const web = useRef<WebView>(null);
+  // The opening covers the CRM until the CRM has painted. `run` restarts it
+  // from the top if iOS throws the page away and it has to load again.
+  const [run, setRun] = useState(1);
+  const [painted, setPainted] = useState(false);
+  const [opened, setOpened] = useState(false);
   const tracking = useRef(false);
   const starting = useRef(false);   // one start at a time — no duplicate prompts or registrations
 
   const onMessage = useCallback(async (e: any) => {
     let msg: any;
     try { msg = JSON.parse(e.nativeEvent.data); } catch { return; }
-    if (msg?.type === "painted") { reveal(); return; }
+    if (msg?.type === "painted") { setPainted(true); return; }
     if (msg?.type !== "session") return;
 
     setToken(msg.token ?? null);
@@ -186,6 +184,7 @@ export default function App() {
           page's own black reaches the notch and the home indicator. */}
       <SafeAreaView style={styles.safe} edges={[]}>
         <WebView
+          ref={web}
           source={{ uri: CRM }}
           injectedJavaScript={BRIDGE}
           // Tell the shell the moment the page's HTML is on screen
@@ -193,7 +192,7 @@ export default function App() {
           injectedJavaScriptBeforeContentLoaded={PAINTED}
           onMessage={onMessage}
           // No onLoadEnd reveal: it can fire before the page has painted.
-          // The painted message (or the 10 s safety timer) lifts the launch screen.
+          // The painted message (or the opening's own 10 s limit) starts the reveal.
           // The CRM keeps the session in localStorage; without these the shell
           // would forget it every launch and ask the crew to sign in daily.
           sharedCookiesEnabled
@@ -212,13 +211,15 @@ export default function App() {
           // Transparent WebView → react-native-webview sets WKWebView.opaque = NO,
           // so before the first paint you see the #0a0a0a container, never white.
           containerStyle={styles.webContainer}
-          onContentProcessDidTerminate={() => { fade.setValue(1); setLoading(true); }}
+          // iOS shuts the page's process down when the phone is short on memory,
+          // usually while the app is in the background. The page does not come
+          // back by itself: without reload() the logo stayed up forever.
+          onContentProcessDidTerminate={() => {
+            setPainted(false); setOpened(false); setRun((n) => n + 1);
+            web.current?.reload();
+          }}
         />
-        {loading && (
-          <Animated.View style={[styles.loading, { opacity: fade }]} pointerEvents="none">
-            <Image source={require("./assets/splash.png")} style={styles.splash} resizeMode="contain" />
-          </Animated.View>
-        )}
+        {!opened && <Opening key={run} ready={painted} onDone={() => setOpened(true)} />}
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -228,11 +229,4 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#0a0a0a" },
   web: { flex: 1, backgroundColor: "transparent" },
   webContainer: { flex: 1, backgroundColor: "#0a0a0a" },
-  loading: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#0a0a0a",
-  },
-  splash: { width: "100%", height: "100%" },
 });

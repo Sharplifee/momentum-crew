@@ -2,12 +2,12 @@
   "expo": {
     "name": "Momentum Crew",
     "slug": "momentum-crew",
-    "version": "1.1.5",
+    "version": "1.1.6",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "ios": {
       "bundleIdentifier": "com.momentumlandscapingut.crew",
-      "buildNumber": "14",
+      "buildNumber": "15",
       "supportsTablet": false,
       "infoPlist": {
         "UIBackgroundModes": [
@@ -34,8 +34,8 @@
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0a0a0a"
+      "resizeMode": "cover",
+      "backgroundColor": "#080a0b"
     }
   }
 }
