@@ -14,17 +14,24 @@ jobs:
       - name: Build
         working-directory: ios
         run: xcodebuild -workspace MomentumCrew.xcworkspace -scheme MomentumCrew -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build | tail -30
-      - name: Record two openings
+      - name: Record launch image variants
         run: |
           U=$(xcrun simctl list devices available | grep -E "iPhone 1[67]" | head -1 | grep -oE "[0-9A-F-]{36}")
-          xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b
-          xcrun simctl install "$U" /tmp/dd/Build/Products/Release-iphonesimulator/*.app
-          mkdir out; sleep 20
-          for i in 1 2; do
-            xcrun simctl io "$U" recordVideo --codec h264 --force out/open$i.mp4 & P=$!
-            sleep 4; xcrun simctl launch "$U" com.momentumlandscapingut.crew; sleep 14
-            kill -INT $P; wait $P || true
-            xcrun simctl terminate "$U" com.momentumlandscapingut.crew; sleep 3
+          xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b; sleep 60
+          mkdir out; cp ios/MomentumCrew/SplashScreen.storyboard /tmp/fill.sb
+          SET=ios/MomentumCrew/Images.xcassets/SplashScreenLogo.imageset
+          for v in warm new old small; do
+            if [ $v = old ]; then sed 's/scaleAspectFill/scaleAspectFit/' /tmp/fill.sb > ios/MomentumCrew/SplashScreen.storyboard; for f in $SET/*.png; do cp simcheck-old.png "$f"; done; fi
+            if [ $v = small ]; then cp /tmp/fill.sb ios/MomentumCrew/SplashScreen.storyboard; for f in $SET/*.png; do cp simcheck-small.png "$f"; done; fi
+            if [ $v = old ] || [ $v = small ]; then (cd ios && xcodebuild -workspace MomentumCrew.xcworkspace -scheme MomentumCrew -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build | tail -3); fi
+            xcrun simctl uninstall "$U" com.momentumlandscapingut.crew || true
+            xcrun simctl install "$U" /tmp/dd/Build/Products/Release-iphonesimulator/*.app; sleep 15
+            for i in 1 2; do
+              xcrun simctl io "$U" recordVideo --codec h264 --force out/$v$i.mp4 & P=$!
+              sleep 5; xcrun simctl launch "$U" com.momentumlandscapingut.crew; sleep 14
+              kill -INT $P; wait $P || true
+              xcrun simctl terminate "$U" com.momentumlandscapingut.crew; sleep 6
+            done
           done
       - uses: actions/upload-artifact@v4
         with: { name: openings, path: out }
